@@ -29,6 +29,24 @@ if [ "${ok}" = 0 ]; then
 fi
 echo "server healthy after ~$((i*2))s"
 
+# /health answers while the weights are still loading; wait for a real
+# completion (llama-server 503s those with "Loading model" until then)
+echo "--- waiting for the model to finish loading ---"
+for i in $(seq 1 120); do
+  curl -s "http://127.0.0.1:${PORT}/v1/chat/completions" -H 'Content-Type: application/json' -d '{
+    "messages": [{"role": "user", "content": "hi"}], "max_tokens": 2
+  }' 2>/dev/null | grep -q '"choices"' && break
+  sleep 5
+done
+if ! curl -s "http://127.0.0.1:${PORT}/v1/chat/completions" -H 'Content-Type: application/json' -d '{
+    "messages": [{"role": "user", "content": "hi"}], "max_tokens": 2
+  }' 2>/dev/null | grep -q '"choices"'; then
+  echo "model never finished loading; tail:"
+  tail -20 "${LOG}"
+  exit 1
+fi
+echo "model loaded after ~$((i*5))s"
+
 echo "--- chat completion ---"
 curl -s "http://127.0.0.1:${PORT}/v1/chat/completions" -H 'Content-Type: application/json' -d '{
   "messages": [{"role": "user", "content": "Say hello in one short sentence."}],
