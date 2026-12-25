@@ -1,0 +1,1 @@
+["memory_mode", "weights_path", "weights_bytes", "load_seconds", "base_vram_gib", "exp_cb", "exp_lut_i8", "embed_w", "head_w", "head_tier1", "attn", "experts_compact", "experts_dense", "side", "router_bias"]

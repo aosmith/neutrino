@@ -1,0 +1,16 @@
+# model data and derived artifacts (kept local, ~300 GB)
+weights/
+moe/
+moe_raw/
+moe_par/
+moe_auth/
+dequant_cache/
+ref/
+inkling-base
+*.npy
+*.gguf
+*.whl
+
+.venv/
+__pycache__/
+*.pyc
