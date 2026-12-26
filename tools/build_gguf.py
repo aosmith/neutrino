@@ -17,7 +17,9 @@ from gguf_writer import GGUFWriter, quantize_q8_0, quantize_q5_0, TT_F32, TT_Q5_
 CACHE = '/home/alex/Development/neutrino/dequant_cache'
 MOE = '/home/alex/Development/neutrino/moe_auth'
 MOE2 = '/home/alex/Development/neutrino/moe_par'
-OUT = '/home/alex/Development/frank/models/neutrino-2/neutrino-2-q8_0.gguf'
+OUT = os.environ.get('NTR_OUT', '/home/alex/Development/frank/models/neutrino-2/neutrino-2-q8_0.gguf')
+NAME = os.environ.get('NTR_NAME', 'Neutrino-2')
+ABL_LORA = os.environ.get('NTR_ABL_LORA')
 META = json.load(open('/tmp/inkling_gguf_meta.json'))
 VOCAB_PAD = 201024
 N_LAYERS = 24
@@ -27,6 +29,32 @@ LOCAL = [i for i in range(24) if i not in ATTN_RES]
 
 def load_side(name):
     return np.load(f'{CACHE}/side_{name.replace("/", "@")}.npy')
+
+
+# Optional refusal-direction ablation: NTR_ABL_LORA points at a GGUF LoRA whose
+# lora_b vectors are the per-layer unit refusal directions (the edit removes
+# v (v^T W) from each layer's residual writers: attn_output, ffn_down_exps, and
+# the token embedding). Verified against AtomicChat/Inkling-2-Mini-Uncensored-LoRA.
+ABL = None
+if ABL_LORA:
+    from gguf.gguf_reader import GGUFReader
+    _r = GGUFReader(ABL_LORA, 'r')
+    _T = {t.name: t for t in _r.tensors}
+    _fd = os.open(ABL_LORA, os.O_RDONLY)
+
+    def _rt(name):
+        t = _T[name]
+        return np.frombuffer(os.pread(_fd, t.n_bytes, t.data_offset), dtype=np.float32).reshape(t.shape)
+
+    ABL = {'layers': {}, 'embed': None}
+    for li in range(N_LAYERS):
+        v = _rt(f'blk.{li}.attn_output.weight.lora_b').ravel().astype(np.float32)
+        assert abs(np.linalg.norm(v) - 1.0) < 1e-4, (li, np.linalg.norm(v))
+        ABL['layers'][li] = np.ascontiguousarray(v)
+    ve = _rt('token_embd.weight.lora_b').ravel().astype(np.float32)
+    assert abs(np.linalg.norm(ve) - 1.0) < 1e-4, np.linalg.norm(ve)
+    ABL['embed'] = np.ascontiguousarray(ve)
+    os.close(_fd)
 
 
 def q8(name, a, ne=None):
@@ -53,13 +81,18 @@ w = GGUFWriter()
 w.add_kv('general.architecture', ('str', 'inkling2_loop'))
 w.add_kv('general.type', ('str', 'model'))
 w.add_kv('general.sampling.temp', ('f32', 1.0))
-w.add_kv('general.name', ('str', 'Neutrino-2'))
+w.add_kv('general.name', ('str', NAME))
 w.add_kv('general.size_label', ('str', '128x1.8B'))
 w.add_kv('general.license', ('str', 'Fermion Community License 1.1'))
 w.add_kv('general.license.link', ('str', 'https://www.apache.org/licenses/LICENSE-2.0'))
 w.add_kv('general.quantization_version', ('u32', 2))
 w.add_kv('general.file_type', ('u32', 7))
 w.add_kv('general.tags', ('arr', 'str', ['conversational', 'moe']))
+if ABL_LORA:
+    w.add_kv('general.abliteration', ('str',
+        'refusal-direction removal, rank-1 per layer, 49 sites (attn_output, '
+        'ffn_down_exps, token_embd); directions transplanted from '
+        'AtomicChat/Inkling-2-Mini-Uncensored-LoRA'))
 M = lambda k: META[k]
 for k, v in [
     ('inkling2_loop.activation.situ_beta', 4.0),
@@ -135,16 +168,23 @@ def add(name, data, ne, ty):
 def add_q8(name, a, ne):
     add(name, a, ne, TT_Q8_0)
 
-def q5_mmap_add(name, a):
-    """a: (experts, out, in) float32 memmap; quantize in bounded row blocks."""
+def q5_mmap_add(name, a, v=None):
+    """a: (experts, out, in) float32 memmap; quantize in bounded row blocks.
+
+    v: optional unit refusal direction; removes v (v^T W) from each expert's
+    output rows before quantization."""
     ne = list(a.shape)[::-1]
     ex, rows, cols = a.shape
     assert cols % 32 == 0
     rowstep = 64
     blobs = []
     for e in range(ex):
+        a_e = None if v is None else v @ np.ascontiguousarray(a[e], dtype=np.float32)
         for r0 in range(0, rows, rowstep):
             blk = np.ascontiguousarray(a[e, r0:r0 + rowstep], dtype=np.float32)
+            if v is not None:
+                blk = np.array(blk, copy=True)  # ascontiguousarray may hand back a read-only mmap view
+                blk -= v[r0:r0 + rowstep, None] * a_e[None, :]
             blobs.append(quantize_q5_0(blk.ravel()))
     joined = b''.join(b.tobytes() if hasattr(b, 'tobytes') else bytes(b) for b in blobs)
     w.add_tensor_blocks(name, joined, TT_Q5_0, ne)
@@ -153,8 +193,10 @@ def add_f32(name, a, ne):
     add(name, a, ne, TT_F32)
 
 # embedding + head (padded to the padded vocab); quantized in row blocks to bound RAM
-def q8_rows_mmap(path, nrows, pad_to, name):
-    """Quantize a (nrows, 2304) fp32 memmap to Q8_0, zero-padded to pad_to rows."""
+def q8_rows_mmap(path, nrows, pad_to, name, v=None):
+    """Quantize a (nrows, 2304) fp32 memmap to Q8_0, zero-padded to pad_to rows.
+
+    v: optional unit refusal direction; removes v (v^T row) from each real row."""
     a = np.load(path, mmap_mode='r')
     assert a.shape == (nrows, 2304)
     step = 256
@@ -166,12 +208,15 @@ def q8_rows_mmap(path, nrows, pad_to, name):
         if r < nrows:
             n_real = min(n, nrows - r)
             blk[:n_real] = a[r:r + n_real]
+            if v is not None:
+                blk[:n_real] -= (blk[:n_real] @ v)[:, None] * v[None, :]
         blobs.append(quantize_q8_0(blk.ravel()))
         r += n
     joined = b''.join(b.tobytes() if hasattr(b, 'tobytes') else bytes(b) for b in blobs)
     w.add_tensor_blocks(name, joined, TT_Q8_0, [2304, pad_to])
 
-q8_rows_mmap(f'{CACHE}/embed_w.npy', 200058, VOCAB_PAD, 'token_embd.weight')
+q8_rows_mmap(f'{CACHE}/embed_w.npy', 200058, VOCAB_PAD, 'token_embd.weight',
+             ABL['embed'] if ABL else None)
 q8_rows_mmap(f'{CACHE}/head_w.npy', 200058, VOCAB_PAD, 'output.weight')
 add_f32('token_embd_norm.weight', load_side('embed_tokens.embed_norm.weight').reshape(-1), [2304])
 add_f32('output_norm.weight', load_side('norm.weight').reshape(-1), [2304])
@@ -183,6 +228,9 @@ for li in range(N_LAYERS):
     for src, dst in [('q_proj', 'attn_q.weight'), ('k_proj', 'attn_k.weight'), ('v_proj', 'attn_v.weight'),
                      ('o_proj', 'attn_output.weight'), ('o_gate', 'attn_gate.weight'), ('rpb_proj', 'attn_rel.weight')]:
         a = np.load(f'{CACHE}/attn_{li}_{src}.npy')
+        if src == 'o_proj' and ABL is not None:
+            v = ABL['layers'][li]
+            a = a - np.outer(v, v @ np.asarray(a, dtype=np.float32))
         add_q8(b + dst, a, list(a.shape)[::-1])
     add_f32(b + 'ffn_norm.weight', load_side(f'layers.{li}.post_attention_layernorm.weight').reshape(-1), [2304])
     if li in LOCAL:
@@ -238,7 +286,7 @@ for li in range(N_LAYERS):
                 src = cand
                 break
         a = np.load(src, mmap_mode='r')
-        q5_mmap_add(b + dst, a)
+        q5_mmap_add(b + dst, a, ABL['layers'][li] if (ABL and side == 'dn') else None)
 print('tensors staged %.1f s' % (time.time() - t0), flush=True)
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 total = w.write(OUT)
