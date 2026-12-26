@@ -9,7 +9,7 @@ trellis MoE experts, frequency-tiered vocabulary and LM head. Fermion ships only
 a macOS Metal engine and an x86_64 CUDA engine whose fatbin carries sm_100/sm_120
 cubins, so the Spark (aarch64 GB10) cannot run either. This repo dequantizes the
 shipped containers with Fermion's own codec and re-encodes the model as a GGUF
-in the `inkling2_loop` layout that frank's llama.cpp build serves on the Spark:
+in the `inkling2_loop` layout that [frank](https://github.com/thingg-co/frank)'s llama.cpp build serves on the Spark:
 `frank/models/neutrino-2/neutrino-2-q8_0.gguf`, 18.6 GB, 131k context.
 
 The reverse-engineering detail - container layouts, quantization schemes, the
@@ -36,7 +36,7 @@ The reverse-engineering detail - container layouts, quantization schemes, the
    `attn_res_query` off-by-one, the loop message query block order).
 6. `tools/validate_cache.py` / `tools/validate_moe.py` - host-side validation of
    the dequantized tensors against the Inkling safetensors originals.
-7. `tools/smoke_test.sh` - serves the GGUF on frank's llama-server build and
+7. `tools/smoke_test.sh` - serves the GGUF on [frank](https://github.com/thingg-co/frank)'s llama-server build and
    runs chat completions plus a timing pass.
 
 The remaining scripts in `tools/` are the intermediate probes that produced the
@@ -72,7 +72,7 @@ safetensors):
 
 ## Serving
 
-`frank/config/models/neutrino-2.env` selects the port on frank. Run the smoke
+`frank/config/models/neutrino-2.env` selects the port on [frank](https://github.com/thingg-co/frank). Run the smoke
 test with `tools/smoke_test.sh frank/models/neutrino-2/neutrino-2-q8_0.gguf
 [port]`. The speculative draft head and the Fermion-KV bridge are not ported.
 

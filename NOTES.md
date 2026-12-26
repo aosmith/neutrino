@@ -245,11 +245,11 @@ L=16)` unpacks rate-r planes of 144 four-element groups per 576-element tile, an
 attention, embedding, head and side tensors and returns them in one dict; the MoE
 experts stay compact (`CompactExpertSide.materialize_dense_unrotated(cb_tbl)`).
 
-## GGUF port (control-plane candidate for frank)
+## GGUF port (control-plane candidate for [frank](https://github.com/thingg-co/frank))
 
-frank serves chat models from `config/models/<key>.env` through llama-server; its
+[frank](https://github.com/thingg-co/frank) serves chat models from `config/models/<key>.env` through llama-server; its
 llama.cpp build (`frank/llama.cpp`, 1.1.1-dev build 12993, aarch64) already
-implements the looped architecture as `inkling2_loop` - frank's Inkling-2-Mini
+implements the looped architecture as `inkling2_loop` - [frank](https://github.com/thingg-co/frank)'s Inkling-2-Mini
 GGUF (AtomicChat, 16.5 GB) carries `general.architecture = inkling2_loop` with
 `loop.count 3 / start 6 / end 18 / gate_rank 64`, and 113 inkling symbol matches in
 `libllama.so`. Neutrino-2 has the same architecture and the same 200,058-token
@@ -336,9 +336,9 @@ existed - the GGUF path avoids the gap entirely.
 - `tools/build_gguf.py` - assembles `frank/models/neutrino-2/neutrino-2-q8_0.gguf`
   (inkling2_loop metadata from the Inkling GGUF template, Neutrino-2 chat template,
   Q8_0 attention/embed/head, Q5_0 MoE experts, F32 small state tensors).
-- `frank/config/models/neutrino-2.env` - the frank option (MODEL_DIR=neutrino-2,
+- `frank/config/models/neutrino-2.env` - the [frank](https://github.com/thingg-co/frank) option (MODEL_DIR=neutrino-2,
   CTX=fit from 131072, KV f16, mmap load).
-- `tools/smoke_test.sh` - serves the GGUF on frank's llama-server build and runs two
+- `tools/smoke_test.sh` - serves the GGUF on [frank](https://github.com/thingg-co/frank)'s llama-server build and runs two
   chat completions + a timing pass.
 
 ## Open questions
