@@ -305,9 +305,10 @@ GGUF tensor matches one of:
 
 The Inkling GGUF's quantization mix (AtomicChat): attention/embed/head Q8_0
 (8.5 bpw), `ffn_gate_up_exps` Q4_K (4.5 bpw), `ffn_down_exps` Q5_0 (5.5 bpw), all
-small tensors F32. The port writes Q8_0 for the big tensors and F32 for the rest
-(~28 GB total) - the FV51 data is already 1.5 bits per parameter, so Q8_0 is
-near-lossless relative to the container; smaller re-quants can be cut later.
+small tensors F32. The port writes Q8_0 for attention/embed/head, Q5_0 MoE experts and F32
+for the rest (18.6 GB total) - the FV51 data is already 1.5 bits per parameter,
+so Q8_0 is near-lossless relative to the container; smaller re-quants can be cut
+later.
 
 ### The native runtime gap
 
@@ -321,9 +322,9 @@ existed - the GGUF path avoids the gap entirely.
 ## Port artifacts
 
 - `tools/probe2.py` - loads the wire container through fermion's own codec and caches
-  the dequantized tensors (627 .npy files under `dequant_cache/`: 144 attention
+  the dequantized tensors (625 .npy files under `dequant_cache/`: 144 attention
   tensors, embed_w, head_w, 475 side tensors, router_bias, exp_cb, exp_lut_i8,
-  head_tier1).
+  head_tier1, plus experts_compact.pt).
 - `tools/materialize_experts.py`, `tools/moe_auth2.py` - materialize the compact MoE
   experts to dense unrotated weights (the loader's own
   `CompactExpertSide.materialize_dense_unrotated`).
