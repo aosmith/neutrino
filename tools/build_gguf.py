@@ -218,7 +218,7 @@ for li in range(N_LAYERS):
             add_f32(b + 'attn_res_query.weight', q, [2304])
     add_f32(b + 'ffn_res_query.weight', load_side(f'layers.{li}.mlp_input.query').reshape(-1), [2304])
     gate = load_side(f'layers.{li}.mlp.gate.weight').reshape(128, 2304)
-    add_f32(b + 'ffn_gate_inp.weight', np.ascontiguousarray(gate.T).reshape(-1), [2304, 128])
+    add_f32(b + 'ffn_gate_inp.weight', np.ascontiguousarray(gate).reshape(-1), [2304, 128])
     add_f32(b + 'exp_probs_b.bias', np.load(f'{CACHE}/router_bias.npy')[li].astype(np.float32), [128])
     if li in range(6, 18):
         i = li - 6
